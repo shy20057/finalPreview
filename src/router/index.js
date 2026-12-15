@@ -26,6 +26,11 @@ const routes = [
     name: 'agent',
     component: () => import('../views/AgentView.vue'),
   },
+  {
+    path: '/plan',
+    name: 'plan',
+    component: () => import('../views/PlannerView.vue'),
+  },
   { path: '/resources', name: 'resources', component: ResourcesView },
   { path: '/settings', name: 'settings', component: SettingsView },
   { path: '/profile', name: 'profile', component: ProfileView },

@@ -3,21 +3,10 @@
     <h1 class="page-title">设置</h1>
 
     <div class="settings-section card">
-      <h2>外观</h2>
-      <div class="setting-row">
-        <div class="setting-info">
-          <span class="setting-name">主题</span>
-        </div>
-        <select class="theme-select" :value="appStore.theme" @change="appStore.setTheme($event.target.value)">
-          <option value="dark-blue">暗蓝风格</option>
-          <option value="light">浅色主题</option>
-        </select>
-      </div>
-    </div>
-
-    <div class="settings-section card">
-      <h2>AI 配置</h2>
-      <p class="text-muted text-sm" style="margin-bottom:1rem">配置 AI API 参数后，可在答题页面使用「AI 题目解析」功能。支持多个厂商，设为默认即生效。</p>
+      <h2>AI 大模型配置（手机直连，无需电脑）</h2>
+      <p class="text-muted text-sm" style="margin-bottom:1rem">
+        直接填写你的大模型 API 参数，手机即可独立运行「AI 学习教练」、「发课表/考表/截图智能整理」和「AI 题目解析」，完全无需连接电脑。
+      </p>
 
       <!-- 已保存的厂商列表 -->
       <div v-if="savedProviders.length > 0" class="provider-list">
@@ -40,10 +29,12 @@
       <div class="ai-presets">
         <span class="presets-label">快速填充：</span>
         <button class="preset-btn" @click="applyPreset('deepseek')">DeepSeek</button>
-        <button class="preset-btn" @click="applyPreset('openai')">OpenAI</button>
-        <button class="preset-btn" @click="applyPreset('siliconflow')">SiliconFlow</button>
-        <button class="preset-btn" @click="applyPreset('minimax')">MiniMax</button>
         <button class="preset-btn" @click="applyPreset('bailian')">阿里百炼</button>
+        <button class="preset-btn" @click="applyPreset('siliconflow')">SiliconFlow</button>
+        <button class="preset-btn" @click="applyPreset('zhipu')">智谱 GLM</button>
+        <button class="preset-btn" @click="applyPreset('kimi')">Kimi</button>
+        <button class="preset-btn" @click="applyPreset('minimax')">MiniMax</button>
+        <button class="preset-btn" @click="applyPreset('openai')">OpenAI</button>
       </div>
 
       <div class="form-group">
@@ -51,7 +42,7 @@
         <input
           v-model="aiForm.name"
           type="text"
-          placeholder="deepseek / openai / ..."
+          placeholder="deepseek / bailian / openai / ..."
           class="form-input"
           :disabled="isEditingExisting"
         />
@@ -61,7 +52,7 @@
         <input
           v-model="aiForm.baseUrl"
           type="text"
-          placeholder="https://api.openai.com/v1"
+          placeholder="https://api.deepseek.com/v1"
           class="form-input"
         />
       </div>
@@ -75,11 +66,11 @@
         />
       </div>
       <div class="form-group">
-        <label>模型名称</label>
+        <label>模型名称（识图可填支持视觉的模型如 qwen-vl-plus）</label>
         <input
           v-model="aiForm.model"
           type="text"
-          placeholder="gpt-3.5-turbo"
+          placeholder="deepseek-chat"
           class="form-input"
         />
       </div>
@@ -91,6 +82,54 @@
         <button v-if="isEditingExisting && !isCurrentDefault" class="btn btn-danger-outline" @click="removeProvider">删除</button>
       </div>
       <p v-if="aiTestResult" class="ai-test-result" :class="aiTestOk ? 'text-success' : 'text-error'">{{ aiTestResult }}</p>
+    </div>
+
+    <div class="settings-section card">
+      <h2>运行模式（免电脑单机 / 自建后端）</h2>
+      <p class="text-muted text-sm" style="margin-bottom:0.85rem">
+        <strong>纯手机单机模式（推荐）</strong>：所有课表、复习计划、笔记和 AI Key 都存在手机本地，手机直接联网请求 AI API，用安卓系统闹钟到点提醒，完全不需要连电脑。
+      </p>
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-name">当前运行模式</span>
+          <span class="text-muted text-sm">{{ runMode === 'local' ? '纯手机单机模式（免电脑）' : '连接自建电脑/云服务器后端' }}</span>
+        </div>
+        <select class="theme-select" :value="runMode" @change="onChangeRunMode($event.target.value)">
+          <option value="local">纯手机单机模式（推荐）</option>
+          <option value="remote">连接自建后端服务器</option>
+        </select>
+      </div>
+      <template v-if="runMode === 'remote'">
+        <div class="form-group" style="margin-top:0.75rem">
+          <label>自建后端服务器地址</label>
+          <input
+            v-model="serverBaseUrl"
+            type="url"
+            placeholder="http://192.168.1.100:3000"
+            class="form-input"
+          />
+        </div>
+        <div class="ai-actions">
+          <button class="btn btn-primary" @click="saveServerBase">保存地址</button>
+          <button class="btn btn-secondary" :disabled="serverTesting" @click="testServerBase">
+            {{ serverTesting ? '测试中...' : '测试连接' }}
+          </button>
+        </div>
+        <p v-if="serverTestMsg" class="ai-test-result" :class="serverTestOk ? 'text-success' : 'text-error'">{{ serverTestMsg }}</p>
+      </template>
+    </div>
+
+    <div class="settings-section card">
+      <h2>外观</h2>
+      <div class="setting-row">
+        <div class="setting-info">
+          <span class="setting-name">主题</span>
+        </div>
+        <select class="theme-select" :value="appStore.theme" @change="appStore.setTheme($event.target.value)">
+          <option value="dark-blue">暗蓝风格</option>
+          <option value="light">浅色主题</option>
+        </select>
+      </div>
     </div>
 
     <div class="settings-section card">
@@ -142,10 +181,46 @@ import { useAppStore } from '../stores/app.js'
 import { useHistoryStore } from '../stores/history.js'
 import { exportAll, importAll, clearHistory as dbClearHistory, saveBanks } from '../utils/storage.js'
 import { analyzeQuestion } from '../utils/ai.js'
+import { getApiBase, setApiBase, getRunMode, setRunMode, testBackendConnection } from '../utils/api.js'
 
 const appStore = useAppStore()
 const historyStore = useHistoryStore()
 const importInput = ref(null)
+
+const runMode = ref(getRunMode())
+const serverBaseUrl = ref(getApiBase())
+const serverTesting = ref(false)
+const serverTestMsg = ref('')
+const serverTestOk = ref(false)
+
+function onChangeRunMode(nextMode) {
+  runMode.value = setRunMode(nextMode)
+  if (nextMode === 'local') {
+    location.reload()
+  }
+}
+
+function saveServerBase() {
+  serverBaseUrl.value = setApiBase(serverBaseUrl.value)
+  serverTestOk.value = true
+  serverTestMsg.value = serverBaseUrl.value ? `已保存后端地址：${serverBaseUrl.value}` : '已恢复默认同源地址'
+}
+
+async function testServerBase() {
+  saveServerBase()
+  serverTesting.value = true
+  serverTestMsg.value = ''
+  try {
+    await testBackendConnection(serverBaseUrl.value)
+    serverTestOk.value = true
+    serverTestMsg.value = '后端连接成功！'
+  } catch (err) {
+    serverTestOk.value = false
+    serverTestMsg.value = err.message || '连接失败'
+  } finally {
+    serverTesting.value = false
+  }
+}
 
 const editingProvider = ref('')
 
@@ -162,10 +237,12 @@ const aiTestOk = ref(false)
 
 const presets = {
   deepseek: { name: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
-  openai: { name: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-3.5-turbo' },
+  bailian: { name: 'bailian', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
   siliconflow: { name: 'siliconflow', baseUrl: 'https://api.siliconflow.cn/v1', model: 'deepseek-ai/DeepSeek-V3' },
+  zhipu: { name: 'zhipu', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  kimi: { name: 'kimi', baseUrl: 'https://api.moonshot.cn/v1', model: 'moonshot-v1-8k' },
   minimax: { name: 'minimax', baseUrl: 'https://api.minimax.chat/v1', model: 'abab6.5s-chat' },
-  bailian: { name: 'bailian', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-turbo' },
+  openai: { name: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
 }
 
 const savedProviders = computed(() => {
@@ -228,7 +305,7 @@ async function saveAiConfig() {
       isDefault: true,
     })
     editingProvider.value = aiForm.name.trim()
-    aiTestResult.value = '配置已保存到服务端'
+    aiTestResult.value = '配置已保存！现在可以直接使用 AI 学习教练与资料智能整理'
     aiTestOk.value = true
     setTimeout(() => { aiTestResult.value = '' }, 2000)
   } catch (err) {

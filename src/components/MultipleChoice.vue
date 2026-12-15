@@ -38,8 +38,8 @@
         class="option-item"
         :class="{
           selected: selectedAnswers.includes(option.label) && !submitted,
-          correct: submitted && question.answer.includes(option.label),
-          incorrect: submitted && selectedAnswers.includes(option.label) && !question.answer.includes(option.label)
+          correct: submitted && isCorrectOption(option.label),
+          incorrect: submitted && selectedAnswers.includes(option.label) && !isCorrectOption(option.label)
         }"
         @click="toggleOption(option.label)"
         :disabled="submitted || batchMode"
@@ -47,12 +47,12 @@
         <span class="option-checkbox"></span>
         <span class="option-label-text">{{ option.label }}</span>
         <span class="option-text">{{ option.text }}</span>
-        <span v-if="submitted && question.answer.includes(option.label)" class="option-icon correct-icon">
+        <span v-if="submitted && isCorrectOption(option.label)" class="option-icon correct-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <polyline points="20,6 9,17 4,12"/>
           </svg>
         </span>
-        <span v-if="submitted && selectedAnswers.includes(option.label) && !question.answer.includes(option.label)" class="option-icon incorrect-icon">
+        <span v-if="submitted && selectedAnswers.includes(option.label) && !isCorrectOption(option.label)" class="option-icon incorrect-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <path d="M18 6L6 18M6 6l12 12"/>
           </svg>
@@ -151,6 +151,10 @@ watch(() => props.question.id, () => {
   selectedAnswers.value = []
   submitted.value = false
 }, { immediate: true })
+
+function isCorrectOption(label) {
+  return Array.isArray(props.question?.answer) && props.question.answer.includes(label)
+}
 
 function toggleOption(label) {
   if (submitted.value) return

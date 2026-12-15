@@ -350,3 +350,162 @@ export async function uploadResource(filename, content) {
 export async function deleteResource(filename) {
   return request(`/api/resources/${encodeURIComponent(filename)}`, { method: 'DELETE' })
 }
+
+// Agent (LangChain + LangGraph + DeepAgents, human-in-the-loop)
+export async function agentChat(message, threadId = '') {
+  return request('/api/agent/chat', {
+    method: 'POST',
+    body: JSON.stringify({ message, threadId }),
+  })
+}
+
+export async function agentResume(threadId, decisions) {
+  return request('/api/agent/resume', {
+    method: 'POST',
+    body: JSON.stringify({ threadId, decisions }),
+  })
+}
+
+export async function agentHistory(threadId) {
+  return request(`/api/agent/history?threadId=${encodeURIComponent(threadId)}`)
+}
+
+export async function agentThreads() {
+  return request('/api/agent/threads')
+}
+
+// Study Planner & Phone Notifications
+export async function getPlannerOverview() {
+  return request('/api/planner/overview')
+}
+
+export async function listExamCourses() {
+  return request('/api/planner/courses')
+}
+
+export async function createExamCourse(data) {
+  return request('/api/planner/courses', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateExamCourse(courseId, data) {
+  return request(`/api/planner/courses/${courseId}`, {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteExamCourse(courseId) {
+  return request(`/api/planner/courses/${courseId}`, { method: 'DELETE' })
+}
+
+export async function generateStudyPlan(data = {}) {
+  return request('/api/planner/generate', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function rebalanceStudyPlan(data = {}) {
+  return request('/api/planner/rebalance', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function updateStudyTask(taskId, data) {
+  return request(`/api/planner/tasks/${taskId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function deleteStudyTask(taskId) {
+  return request(`/api/planner/tasks/${taskId}`, { method: 'DELETE' })
+}
+
+export async function getReminderSettings() {
+  return request('/api/reminders/settings')
+}
+
+export async function updateReminderSettings(data) {
+  return request('/api/reminders/settings', {
+    method: 'PUT',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function pollDueReminders() {
+  return request('/api/reminders/due')
+}
+
+export async function getReminderLogs(limit = 30) {
+  return request(`/api/reminders/logs?limit=${limit}`)
+}
+
+export async function createCustomReminder(data) {
+  return request('/api/reminders/custom', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function triggerTestReminder() {
+  return request('/api/reminders/test', { method: 'POST' })
+}
+
+export async function markReminderRead(notifId) {
+  return request(`/api/reminders/${notifId}/read`, { method: 'POST' })
+}
+
+// Smart Ingestion (Timetable / Exam Schedule / Exam Materials)
+export async function ingestStudyText(data) {
+  return request('/api/planner/ingest', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  })
+}
+
+export async function ingestStudyFile(filePath, fields = {}) {
+  const token = getToken()
+  const origin = getApiBase()
+  return new Promise((resolve, reject) => {
+    uni.uploadFile({
+      url: `${origin}/api/planner/ingest`,
+      filePath,
+      name: 'file',
+      header: token ? { Authorization: `Bearer ${token}` } : {},
+      formData: {
+        kind: fields.kind || 'auto',
+        text: fields.text || '',
+        courseName: fields.courseName || '',
+        autoPlan: String(fields.autoPlan ?? true),
+        saveNote: String(fields.saveNote ?? true),
+      },
+      success: (res) => {
+        let parsed = res.data
+        try { parsed = typeof res.data === 'string' ? JSON.parse(res.data) : res.data } catch {}
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(parsed?.error || `上传整理失败 (${res.statusCode})`))
+          return
+        }
+        resolve(parsed)
+      },
+      fail: (err) => reject(new Error(err?.errMsg || '文件上传失败')),
+    })
+  })
+}
+
+export async function deleteTimetableBlock(blockId) {
+  return request(`/api/planner/timetable/${blockId}`, { method: 'DELETE' })
+}
+
+export async function clearTimetable() {
+  return request('/api/planner/timetable', { method: 'DELETE' })
+}
+
+export async function deleteStudyMaterial(materialId) {
+  return request(`/api/planner/materials/${materialId}`, { method: 'DELETE' })
+}

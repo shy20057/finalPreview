@@ -31,6 +31,8 @@ export const ROUTES = [
   { page: 'pages/profile/index', path: '/profile', name: 'profile' },
   { page: 'pages/notes/index', path: '/notes', name: 'notes' },
   { page: 'pages/quiz-notes/index', path: '/quiz-notes', name: 'quiz-notes' },
+  { page: 'pages/planner/index', path: '/plan', name: 'plan' },
+  { page: 'pages/agent/index', path: '/agent', name: 'agent' },
 ]
 
 const state = ref({ path: '/', fullPath: '/', params: {}, query: {}, meta: {}, name: '' })

@@ -22,6 +22,8 @@ from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from . import agent as agent_module
 from . import db
+from . import ingestion as ingestion_module
+from . import planner as planner_module
 from .auth import CurrentUser, create_token, current_user, hash_password, verify_password
 
 SERVER_DIR = pathlib.Path(__file__).resolve().parent.parent
@@ -48,10 +50,14 @@ def encode_uri_component(text: str) -> str:
 async def lifespan(app: FastAPI):
     db.init()
     RESOURCES_DIR.mkdir(parents=True, exist_ok=True)
-    async with AsyncSqliteSaver.from_conn_string(CHECKPOINT_PATH) as saver:
-        await saver.setup()
-        agent_module.set_checkpointer(saver)
-        yield
+    planner_module.start_scheduler()
+    try:
+        async with AsyncSqliteSaver.from_conn_string(CHECKPOINT_PATH) as saver:
+            await saver.setup()
+            agent_module.set_checkpointer(saver)
+            yield
+    finally:
+        await planner_module.stop_scheduler()
 
 
 app = FastAPI(title="Quiz Server", version="2.0.0", lifespan=lifespan)
@@ -851,6 +857,8 @@ async def delete_resource(filename: str, user: CurrentUser = Depends(current_use
 # ==========================================================================
 
 app.include_router(agent_module.router)
+app.include_router(planner_module.router)
+app.include_router(ingestion_module.router)
 
 
 # ==========================================================================

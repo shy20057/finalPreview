@@ -327,7 +327,8 @@ function buildContext() {
       ctx += `正确答案：${Array.isArray(props.question.answer) ? props.question.answer.join('、') : props.question.answer}\n`
     }
   } else if (props.question.type === 'fill') {
-    ctx += `填空数：${props.question.blanks}，答案：${props.question.answer.join(' / ')}\n`
+    const ansText = Array.isArray(props.question.answer) ? props.question.answer.join(' / ') : String(props.question.answer || '')
+    ctx += `填空数：${props.question.blanks || 1}，答案：${ansText}\n`
   } else if (props.question.type === 'essay') {
     ctx += `参考答案：${props.question.answer}\n`
   }

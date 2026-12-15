@@ -64,7 +64,7 @@
           </div>
         </div>
         <span v-if="submitted && !isBlankCorrect(index)" class="correct-answer">
-          正确答案: {{ question.answer[index] }}
+          正确答案: {{ Array.isArray(question.answer) ? (question.answer[index] ?? '') : '' }}
         </span>
       </div>
     </div>
@@ -122,7 +122,14 @@ const submitted = ref(false)
 const userAnswers = ref([])
 const blankInputs = ref([])
 
-const blankCount = computed(() => props.question.blanks || 1)
+const blankCount = computed(() => {
+  const n = Math.floor(Number(props.question?.blanks))
+  if (Number.isFinite(n) && n >= 1) return Math.min(n, 20)
+  if (Array.isArray(props.question?.answer) && props.question.answer.length > 0) {
+    return Math.min(props.question.answer.length, 20)
+  }
+  return 1
+})
 
 const favBtnRef = ref(null)
 const favAnim = ref(false)
@@ -172,11 +179,12 @@ watch(userAnswers, (val) => {
 }, { deep: true })
 
 const allFilled = computed(() => {
-  return userAnswers.value.every(ans => ans && ans.trim() !== '')
+  return userAnswers.value.every(ans => String(ans ?? '').trim() !== '')
 })
 
 function isBlankCorrect(index) {
-  return userAnswers.value[index]?.trim().toLowerCase() === props.question.answer[index]?.trim().toLowerCase()
+  const expected = Array.isArray(props.question?.answer) ? props.question.answer[index] : ''
+  return String(userAnswers.value[index] ?? '').trim().toLowerCase() === String(expected ?? '').trim().toLowerCase()
 }
 
 function handleEnter(index) {

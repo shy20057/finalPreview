@@ -67,6 +67,15 @@
     <!-- 浮岛辐射菜单（次级入口常驻） -->
     <FloatingIslandMenu ref="islandRef" />
 
+    <!-- 实时复习提醒横幅 -->
+    <view v-if="activeReminder" class="reminder-banner" @click="openReminder">
+      <view class="reminder-banner-main">
+        <text class="reminder-banner-title">🔔 {{ activeReminder.title }}</text>
+        <text class="reminder-banner-body">{{ activeReminder.body }}</text>
+      </view>
+      <text class="reminder-banner-close" @tap.stop="dismissReminder">×</text>
+    </view>
+
     <!-- 主内容区 -->
     <scroll-view
       v-if="scrollable"
@@ -144,6 +153,14 @@ export default {
     const scope = `page-${Math.random().toString(36).slice(2)}`
     provide('appScope', scope)
     const pageActive = ref(true)
+    const activeReminder = ref(null)
+    const onReminder = (notif) => { activeReminder.value = notif }
+    const dismissReminder = () => { activeReminder.value = null }
+    const openReminder = () => {
+      const target = activeReminder.value?.payload?.route || '/plan'
+      activeReminder.value = null
+      if (route.path !== target) router.push(target)
+    }
     const drawerRef = ref(null)
     const commandRef = ref(null)
     const islandRef = ref(null)
@@ -168,9 +185,15 @@ export default {
     }
     updateShellInsets()
     onResize(updateShellInsets)
-    onShow(() => { pageActive.value = true; updateShellInsets() })
+    onShow(() => {
+      pageActive.value = true
+      updateShellInsets()
+      uni.$off('finalprep-reminder', onReminder)
+      uni.$on('finalprep-reminder', onReminder)
+    })
     onHide(() => {
       pageActive.value = false
+      uni.$off('finalprep-reminder', onReminder)
       drawerRef.value?.close()
       commandRef.value?.close()
       islandRef.value?.close()
@@ -190,6 +213,8 @@ export default {
     const navLinks = [
       { path: '/', label: '首页', exact: true },
       { path: '/banks', label: '题库' },
+      { path: '/plan', label: '复习计划' },
+      { path: '/agent', label: 'AI 助手' },
       { path: '/history', label: '历史' },
       { path: '/wrongbook', label: '错题' },
       { path: '/favorites', label: '收藏' },
@@ -223,6 +248,7 @@ export default {
       themeTitle: computed(() => (appStore.theme === 'light' ? '浅色主题' : '暗蓝风格')),
       avatarLetter: computed(() => (authStore.username || '').slice(0, 1).toUpperCase()),
       go: (path) => router.push(path),
+      activeReminder, dismissReminder, openReminder,
       scope, pageActive, drawerRef, commandRef, islandRef,
       pageTap: () => uni.$emit(`page-tap:${scope}`),
     }
@@ -453,6 +479,47 @@ export default {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+
+.reminder-banner {
+  position: fixed;
+  top: 72px;
+  left: 12px;
+  right: 12px;
+  z-index: 260;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+}
+
+.reminder-banner-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.reminder-banner-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.reminder-banner-body {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+.reminder-banner-close {
+  font-size: 18px;
+  color: var(--text-muted);
+  padding: 0 4px;
 }
 
 .app-main-scroll {

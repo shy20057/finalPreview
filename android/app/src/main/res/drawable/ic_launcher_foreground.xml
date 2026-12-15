@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open book base -->
+    <path
+        android:fillColor="#6FA3F2"
+        android:pathData="M28,38 C36,34 45,35 53,41 L53,74 C45,68 36,67 28,70 Z" />
+    <path
+        android:fillColor="#93BEFF"
+        android:pathData="M80,38 C72,34 63,35 55,41 L55,74 C63,68 72,67 80,70 Z" />
+    <!-- AI sparkle star -->
+    <path
+        android:fillColor="#FFD86B"
+        android:pathData="M54,19 L57,28 L66,31 L57,34 L54,43 L51,34 L42,31 L51,28 Z" />
+    <!-- Bell / check accent -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M34,47 L47,50 L47,53 L34,50 Z M34,55 L47,58 L47,61 L34,58 Z M61,50 L74,47 L74,50 L61,53 Z M61,58 L74,55 L74,58 L61,61 Z" />
+</vector>

@@ -25,12 +25,24 @@ from deepagents import create_deep_agent
 from deepagents.graph import DeepAgentState
 
 from . import db
+from . import ingestion as ingestion_module
+from . import planner as planner_module
 from .auth import CurrentUser, current_user
 
 router = APIRouter()
 
 #: Tools that write to the user's data — each one needs explicit human approval.
-GATED_TOOLS = ("create_note", "save_quiz_note", "add_favorite", "delete_note")
+GATED_TOOLS = (
+    "create_note",
+    "save_quiz_note",
+    "add_favorite",
+    "delete_note",
+    "add_exam_course",
+    "generate_study_plan_tool",
+    "rebalance_study_plan_tool",
+    "schedule_phone_reminder",
+    "ingest_study_info_tool",
+)
 
 DECISION_TYPES = ("approve", "reject", "edit", "respond")
 
@@ -164,6 +176,71 @@ def search_notes(runtime: ToolRuntime, keyword: str = "", limit: int = 20) -> st
     return json.dumps(results[: max(1, limit)], ensure_ascii=False)
 
 
+@tool
+def get_study_plan_overview(runtime: ToolRuntime) -> str:
+    """查看用户的期末复习总览：各科考试倒计时、掌握度、关联错题数、今日复习任务、逾期任务和手机提醒策略。"""
+    user_id = runtime.context.user_id
+    settings = planner_module.get_reminder_settings(user_id)
+    today = planner_module.now_local(settings["timezone"]).date()
+    today_str = today.isoformat()
+    courses = planner_module.list_courses_enriched(user_id, today=today)
+    all_tasks = db.rows(
+        "SELECT id, courseName, title, taskDate, plannedMinutes, taskType, status "
+        "FROM study_tasks WHERE userId = ? ORDER BY taskDate ASC, priority DESC, id ASC",
+        (user_id,),
+    )
+    today_tasks = [t for t in all_tasks if t["taskDate"] == today_str]
+    overdue_tasks = [t for t in all_tasks if t["taskDate"] < today_str and t["status"] == "pending"]
+    return json.dumps(
+        {
+            "today": today_str,
+            "timezone": settings["timezone"],
+            "courses": courses,
+            "todayTasks": today_tasks,
+            "overdueTasks": overdue_tasks,
+            "upcomingCount": sum(1 for t in all_tasks if t["taskDate"] > today_str and t["status"] == "pending"),
+            "reminderSettings": settings,
+        },
+        ensure_ascii=False,
+    )
+
+
+@tool
+def analyze_weakness_for_plan(runtime: ToolRuntime) -> str:
+    """分析用户在各题库的错题数、历史正确率和薄弱科目，用于指导期末复习排期优先级。"""
+    summary = planner_module.summarize_user_weakness(runtime.context.user_id)
+    return json.dumps(summary["banks"], ensure_ascii=False)
+
+
+@tool
+def get_class_timetable(runtime: ToolRuntime) -> str:
+    """读取用户已导入的每周课程表及周一至周日每天的上课占用分钟数，用于避开满课日合理排期。"""
+    uid = runtime.context.user_id
+    blocks = db.rows(
+        "SELECT id, courseName, weekday, startTime, endTime, location FROM class_schedule_blocks "
+        "WHERE userId = ? ORDER BY weekday ASC, startTime ASC",
+        (uid,),
+    )
+    return json.dumps(
+        {"blocks": blocks, "weekdayClassMinutes": planner_module.get_weekday_class_minutes(uid)},
+        ensure_ascii=False,
+    )
+
+
+@tool
+def list_study_materials(runtime: ToolRuntime, limit: int = 15) -> str:
+    """列出用户已上传或粘贴的课程表、期末考试表与考试资料摘要及提炼的核心考点。"""
+    rows = db.rows(
+        "SELECT id, courseName, materialType, filename, summary, extractedTopics, createdAt "
+        "FROM study_materials WHERE userId = ? ORDER BY createdAt DESC LIMIT ?",
+        (runtime.context.user_id, max(1, limit)),
+    )
+    return json.dumps(
+        [{**r, "extractedTopics": db.loads(r.get("extractedTopics"), [])} for r in rows],
+        ensure_ascii=False,
+    )
+
+
 # --------------------------------------------------------------------------
 # Write tools — every one of these interrupts for human approval
 # --------------------------------------------------------------------------
@@ -239,8 +316,176 @@ def delete_note(runtime: ToolRuntime, note_id: int) -> str:
     return json.dumps({"ok": True, "deletedCount": len(pending), "title": note["title"]}, ensure_ascii=False)
 
 
-READ_TOOLS = [list_banks, get_bank_questions, list_wrong_questions, search_notes]
-WRITE_TOOLS = [create_note, save_quiz_note, add_favorite, delete_note]
+@tool
+def add_exam_course(
+    runtime: ToolRuntime,
+    name: str,
+    exam_date: str,
+    exam_time: str = "09:00",
+    credit: float = 3.0,
+    mastery: int = 3,
+    topics: list[str] | None = None,
+    bank_id: int | None = None,
+    notes: str = "",
+) -> str:
+    """添加一门期末考试科目（需要用户确认后写入）。exam_date 为 YYYY-MM-DD，mastery 为 1-5（1 最薄弱）。"""
+    try:
+        course = planner_module.create_course_record(
+            runtime.context.user_id,
+            {
+                "name": name,
+                "examDate": exam_date,
+                "examTime": exam_time,
+                "credit": credit,
+                "mastery": mastery,
+                "topics": topics or [],
+                "bankId": bank_id,
+                "notes": notes,
+            },
+        )
+        return json.dumps({"ok": True, "course": course}, ensure_ascii=False)
+    except HTTPException as exc:
+        return json.dumps({"error": exc.detail}, ensure_ascii=False)
+
+
+@tool
+def generate_study_plan_tool(
+    runtime: ToolRuntime,
+    daily_hours: float | None = None,
+    preserve_done: bool = True,
+) -> str:
+    """按科学倒推法则（80% 容量 + 间隔重复 D+1/D+3/D+7 + 错题本加权 + 考前24h保护）生成或重建期末复习计划（需要用户确认）。"""
+    try:
+        result = planner_module.generate_study_plan(
+            runtime.context.user_id,
+            daily_hours=daily_hours,
+            preserve_done=preserve_done,
+            source="agent",
+        )
+        return json.dumps(result, ensure_ascii=False)
+    except HTTPException as exc:
+        return json.dumps({"error": exc.detail}, ensure_ascii=False)
+
+
+@tool
+def rebalance_study_plan_tool(
+    runtime: ToolRuntime,
+    busy_date: str = "",
+    available_minutes: int | None = None,
+) -> str:
+    """将逾期未打卡任务或某天临时没空（busy_date，格式 YYYY-MM-DD）的超额任务平滑重排到后续缓冲时段（需要用户确认）。"""
+    try:
+        result = planner_module.rebalance_overdue_tasks(
+            runtime.context.user_id,
+            busy_date=busy_date or None,
+            available_minutes=available_minutes,
+        )
+        return json.dumps(result, ensure_ascii=False)
+    except HTTPException as exc:
+        return json.dumps({"error": exc.detail}, ensure_ascii=False)
+
+
+@tool
+def schedule_phone_reminder(
+    runtime: ToolRuntime,
+    title: str = "",
+    body: str = "",
+    remind_at: str = "",
+    morning_time: str = "",
+    focus_time: str = "",
+    quiet_start: str = "",
+    quiet_end: str = "",
+) -> str:
+    """创建一条手机定时通知提醒（remind_at 格式为 YYYY-MM-DD HH:MM，留空表示立即提醒），或修改每日自动提醒时段（需要用户确认）。"""
+    user_id = runtime.context.user_id
+    try:
+        output: dict[str, Any] = {"ok": True}
+        settings_patch: dict[str, Any] = {}
+        if morning_time:
+            settings_patch["morningTime"] = morning_time
+        if focus_time:
+            settings_patch["focusTime"] = focus_time
+        if quiet_start:
+            settings_patch["quietStart"] = quiet_start
+        if quiet_end:
+            settings_patch["quietEnd"] = quiet_end
+        if settings_patch:
+            output["settings"] = planner_module.update_reminder_settings(user_id, settings_patch)
+
+        if title.strip():
+            settings = planner_module.get_reminder_settings(user_id)
+            if remind_at.strip():
+                if "T" in remind_at or remind_at.endswith("Z"):
+                    dt_utc = planner_module.parse_iso_utc(remind_at)
+                else:
+                    local_dt = planner_module.datetime.strptime(
+                        remind_at.strip(), "%Y-%m-%d %H:%M"
+                    ).replace(tzinfo=planner_module.get_tz(settings["timezone"]))
+                    dt_utc = local_dt.astimezone(planner_module.timezone.utc)
+                scheduled_iso = planner_module.to_utc_iso(dt_utc)
+            else:
+                scheduled_iso = db.now_iso()
+            notif = planner_module._enqueue_notification(
+                user_id,
+                idempotency_key=f"agent:{uuid.uuid4().hex}",
+                rule_type="custom",
+                title=title.strip(),
+                body=(body or "到复习时间了，打开期末复习 App 开始吧！").strip(),
+                payload={"route": "/plan"},
+                scheduled_at=scheduled_iso,
+            )
+            output["notification"] = notif
+        return json.dumps(output, ensure_ascii=False)
+    except (HTTPException, ValueError) as exc:
+        detail = exc.detail if isinstance(exc, HTTPException) else str(exc)
+        return json.dumps({"error": detail}, ensure_ascii=False)
+
+
+@tool
+async def ingest_study_info_tool(
+    runtime: ToolRuntime,
+    text: str,
+    kind: str = "auto",
+    course_name: str = "",
+    auto_plan: bool = True,
+) -> str:
+    """把用户发来的课程表、期末考试表或考试资料文本自动解析整理，写入课表/考试科目/复习笔记并自动重排期末复习计划（需要用户确认）。kind 可为 auto / timetable / exam_schedule / exam_material。"""
+    try:
+        result = await ingestion_module.ingest_and_organize(
+            runtime.context.user_id,
+            kind=kind,
+            text=text,
+            course_name=course_name,
+            auto_plan=auto_plan,
+            save_note=True,
+            use_ai=False,
+        )
+        return json.dumps(result, ensure_ascii=False)
+    except HTTPException as exc:
+        return json.dumps({"error": exc.detail}, ensure_ascii=False)
+
+
+READ_TOOLS = [
+    list_banks,
+    get_bank_questions,
+    list_wrong_questions,
+    search_notes,
+    get_study_plan_overview,
+    analyze_weakness_for_plan,
+    get_class_timetable,
+    list_study_materials,
+]
+WRITE_TOOLS = [
+    create_note,
+    save_quiz_note,
+    add_favorite,
+    delete_note,
+    add_exam_course,
+    generate_study_plan_tool,
+    rebalance_study_plan_tool,
+    schedule_phone_reminder,
+    ingest_study_info_tool,
+]
 ALL_TOOLS = READ_TOOLS + WRITE_TOOLS
 
 
@@ -251,14 +496,14 @@ ALL_TOOLS = READ_TOOLS + WRITE_TOOLS
 SYSTEM_PROMPT = """你是「期末复习题库系统」里的学习教练 Agent，服务于正在备考的大学生。
 
 工作方式：
-1. 只通过工具访问用户数据。工具返回什么就基于什么作答，绝不编造题目、答案或用户数据。
-2. 先用只读工具（list_banks / list_wrong_questions / search_notes / get_bank_questions）搞清楚用户的情况，再给建议。
+1. 只通过工具访问用户数据。工具返回什么就基于什么作答，绝不编造题目、答案、考试时间或用户数据。
+2. 先用只读工具（list_banks / list_wrong_questions / search_notes / get_bank_questions /
+   get_study_plan_overview / analyze_weakness_for_plan）搞清楚用户的题库、错题与当前复习进度，再给建议。
 3. 讲解题目时用中文，按「核心考点 → 答案解析 → 选项分析 → 易错点 → 记忆技巧」组织；不要复述题干原文。
-4. 用户要你新建/保存笔记、收藏题目、删除笔记时，必须调用对应工具（create_note / save_quiz_note /
-   add_favorite / delete_note），不要只用文字说"已完成"。写工具会中断等待用户点头，这是正常流程，不是失败；
-   参数要填完整、可直接执行，调用前先用一句话说明你打算做什么、为什么做。
-5. 用户拒绝之后不要重复同一个调用，改问用户下一步想做什么。
-6. 回答简洁、结构清晰，用 Markdown。"""
+4. 制定或调整期末复习计划时，遵循科学备考原则：倒推排期、每天仅安排 80% 可用时长留出 20% 缓冲、间隔重复（D+1/D+3/D+7）、优先攻克高错题率薄弱科目、考前 24 小时不安排全新高难度内容。
+5. 用户直接发来课程表、期末考试表、考试大纲/复习资料，或要求新建/保存笔记、收藏题目、删除笔记、添加考试科目、生成/重排期末复习计划、设置手机通知提醒时，必须调用对应写工具（ingest_study_info_tool / create_note / save_quiz_note / add_favorite / delete_note / add_exam_course / generate_study_plan_tool / rebalance_study_plan_tool / schedule_phone_reminder），不要只用文字说"已完成"。写工具会中断等待用户点头，这是正常流程，不是失败；参数要填完整、可直接执行，调用前先用一句话说明你打算做什么、为什么做。
+6. 用户拒绝之后不要重复同一个调用，改问用户下一步想做什么。
+7. 回答简洁、结构清晰，用 Markdown。"""
 
 ANALYST_SUBAGENT = {
     "name": "题目讲解专家",

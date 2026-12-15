@@ -25,7 +25,16 @@ export const useQuizStore = defineStore('quiz', () => {
 
   function isMultiCorrect(q, ans) {
     if (!Array.isArray(ans) || !Array.isArray(q.answer)) return false
-    return JSON.stringify(ans) === JSON.stringify([...q.answer].sort())
+    return JSON.stringify([...ans].sort()) === JSON.stringify([...q.answer].sort())
+  }
+
+  function isFillCorrect(q, ans) {
+    if (!Array.isArray(ans) || !Array.isArray(q.answer) || q.answer.length === 0) return false
+    return q.answer.every((a, i) => String(ans[i] ?? '').trim().toLowerCase() === String(a ?? '').trim().toLowerCase())
+  }
+
+  function isEssayAnswered(ans) {
+    return typeof ans === 'string' && ans.trim().length > 0
   }
 
   const correctCount = computed(() => {
@@ -34,10 +43,8 @@ export const useQuizStore = defineStore('quiz', () => {
       if (ans === undefined) return false
       if (q.type === 'single') return ans === q.answer
       if (q.type === 'multi') return isMultiCorrect(q, ans)
-      if (q.type === 'fill') {
-        return q.answer.every((a, i) => ans[i]?.trim().toLowerCase() === a.trim().toLowerCase())
-      }
-      if (q.type === 'essay') return ans && ans.trim().length > 0
+      if (q.type === 'fill') return isFillCorrect(q, ans)
+      if (q.type === 'essay') return isEssayAnswered(ans)
       return false
     }).length
   })
@@ -48,9 +55,7 @@ export const useQuizStore = defineStore('quiz', () => {
       if (ans === undefined) return false
       if (q.type === 'single') return ans !== q.answer
       if (q.type === 'multi') return !isMultiCorrect(q, ans)
-      if (q.type === 'fill') {
-        return !q.answer.every((a, i) => ans[i]?.trim().toLowerCase() === a.trim().toLowerCase())
-      }
+      if (q.type === 'fill') return !isFillCorrect(q, ans)
       if (q.type === 'essay') return false // Essay not auto-graded as wrong
       return false
     }).length
@@ -68,11 +73,10 @@ export const useQuizStore = defineStore('quiz', () => {
       } else if (q.type === 'multi' && isMultiCorrect(q, ans)) {
         score += q.score || 2
       } else if (q.type === 'fill') {
-        const allCorrect = q.answer.every((a, i) => ans[i]?.trim().toLowerCase() === a.trim().toLowerCase())
-        if (allCorrect) score += q.score || 2
+        if (isFillCorrect(q, ans)) score += q.score || 2
       } else if (q.type === 'essay') {
         // Essay questions give full score if answered (subjective)
-        if (ans && ans.trim().length > 0) score += q.score || 5
+        if (isEssayAnswered(ans)) score += q.score || 5
       }
     }
     return score
@@ -110,13 +114,21 @@ export const useQuizStore = defineStore('quiz', () => {
    */
   function startQuiz(bank, options = {}) {
     const session = options.session
-    bankId.value = bank.id
-    questions.value = [...bank.questions]
+    bankId.value = bank?.id ?? null
+    questions.value = Array.isArray(bank?.questions) ? [...bank.questions] : []
+    submittedQuestionIds.value = []
+    batchMode.value = false
+    selectedQuestionIds.value = []
+    currentNote.value = null
+    questionNoteMap.value = {}
 
     if (session) {
       // Restore from saved session
-      answers.value = { ...session.answers }
-      currentIndex.value = session.currentIndex ?? 0
+      answers.value = session.answers && typeof session.answers === 'object' ? { ...session.answers } : {}
+      const rawIndex = Number(session.currentIndex ?? 0)
+      currentIndex.value = Number.isFinite(rawIndex)
+        ? Math.max(0, Math.min(rawIndex, Math.max(0, questions.value.length - 1)))
+        : 0
       mode.value = session.mode || 'practice'
       shuffled.value = !!session.shuffled
       startTime.value = session.startTime || Date.now()
@@ -212,10 +224,10 @@ export const useQuizStore = defineStore('quiz', () => {
       isWrong = !isMultiCorrect(q, answer)
     } else if (q.type === 'fill') {
       // 填空题需要所有空都已填才能判分，否则视为未答不算错
-      if (!Array.isArray(answer) || answer.some(a => !a || !a.trim())) {
+      if (!Array.isArray(answer) || answer.some(a => !String(a ?? '').trim())) {
         isWrong = false
       } else {
-        isWrong = !q.answer.every((a, i) => answer[i]?.trim().toLowerCase() === a.trim().toLowerCase())
+        isWrong = !isFillCorrect(q, answer)
       }
     } else if (q.type === 'essay') {
       isWrong = false // Essay not auto-graded
@@ -292,10 +304,9 @@ export const useQuizStore = defineStore('quiz', () => {
     if (q.type === 'single') return ans === q.answer ? 'correct' : 'wrong'
     if (q.type === 'multi') return isMultiCorrect(q, ans) ? 'correct' : 'wrong'
     if (q.type === 'fill') {
-      const ok = q.answer.every((a, i) => ans[i]?.trim().toLowerCase() === a.trim().toLowerCase())
-      return ok ? 'correct' : 'wrong'
+      return isFillCorrect(q, ans) ? 'correct' : 'wrong'
     }
-    if (q.type === 'essay') return ans && ans.trim().length > 0 ? 'correct' : 'unanswered'
+    if (q.type === 'essay') return isEssayAnswered(ans) ? 'correct' : 'unanswered'
     return 'unanswered'
   }
 
@@ -315,7 +326,12 @@ export const useQuizStore = defineStore('quiz', () => {
       currentNote.value = null
       return
     }
-    currentNote.value = await getNote(bankId.value, q.id)
+    try {
+      currentNote.value = await getNote(bankId.value, q.id)
+    } catch (e) {
+      console.error('加载当前题目笔记失败:', e)
+      currentNote.value = null
+    }
   }
 
   async function loadAllNotesForBank(bId) {
