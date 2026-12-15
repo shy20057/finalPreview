@@ -204,6 +204,112 @@ SCHEMA = [
     )
     """,
     "CREATE UNIQUE INDEX IF NOT EXISTS history_submission_owner ON history(userId, submissionId) WHERE submissionId IS NOT NULL",
+    """
+    CREATE TABLE IF NOT EXISTS exam_courses (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      name TEXT NOT NULL,
+      examDate TEXT NOT NULL,
+      examTime TEXT NOT NULL DEFAULT '09:00',
+      credit REAL NOT NULL DEFAULT 3.0,
+      mastery INTEGER NOT NULL DEFAULT 3,
+      bankId INTEGER,
+      topics TEXT NOT NULL DEFAULT '[]',
+      notes TEXT NOT NULL DEFAULT '',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      updatedAt TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS study_tasks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      courseId INTEGER NOT NULL,
+      courseName TEXT NOT NULL DEFAULT '',
+      bankId INTEGER,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      taskDate TEXT NOT NULL,
+      plannedMinutes INTEGER NOT NULL DEFAULT 45,
+      taskType TEXT NOT NULL DEFAULT 'new',
+      priority REAL NOT NULL DEFAULT 1.0,
+      status TEXT NOT NULL DEFAULT 'pending',
+      completedAt TEXT,
+      source TEXT NOT NULL DEFAULT 'planner',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      updatedAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (courseId) REFERENCES exam_courses(id) ON DELETE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS reminder_settings (
+      userId INTEGER PRIMARY KEY,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      timezone TEXT NOT NULL DEFAULT 'Asia/Shanghai',
+      dailyHours REAL NOT NULL DEFAULT 4.0,
+      morningTime TEXT NOT NULL DEFAULT '08:00',
+      focusTime TEXT NOT NULL DEFAULT '19:30',
+      leadMinutes INTEGER NOT NULL DEFAULT 20,
+      quietStart TEXT NOT NULL DEFAULT '23:00',
+      quietEnd TEXT NOT NULL DEFAULT '07:30',
+      maxPerDay INTEGER NOT NULL DEFAULT 3,
+      pushWebhookUrl TEXT NOT NULL DEFAULT '',
+      pushWebhookTopic TEXT NOT NULL DEFAULT '',
+      updatedAt TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS reminder_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      idempotencyKey TEXT NOT NULL,
+      ruleType TEXT NOT NULL DEFAULT 'custom',
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      payload TEXT NOT NULL DEFAULT '{}',
+      scheduledAt TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      channel TEXT NOT NULL DEFAULT 'app',
+      deliveredAt TEXT,
+      readAt TEXT,
+      error TEXT NOT NULL DEFAULT '',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(userId, idempotencyKey)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS study_tasks_user_date ON study_tasks(userId, taskDate)",
+    "CREATE INDEX IF NOT EXISTS reminder_notifications_user_status ON reminder_notifications(userId, status, scheduledAt)",
+    """
+    CREATE TABLE IF NOT EXISTS class_schedule_blocks (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      courseName TEXT NOT NULL,
+      weekday INTEGER NOT NULL,
+      startTime TEXT NOT NULL,
+      endTime TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT '',
+      weeks TEXT NOT NULL DEFAULT '',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS study_materials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      userId INTEGER NOT NULL,
+      courseId INTEGER,
+      courseName TEXT NOT NULL DEFAULT '',
+      materialType TEXT NOT NULL DEFAULT 'exam_material',
+      filename TEXT NOT NULL DEFAULT '',
+      contentType TEXT NOT NULL DEFAULT '',
+      rawText TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      extractedTopics TEXT NOT NULL DEFAULT '[]',
+      createdAt TEXT DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (courseId) REFERENCES exam_courses(id) ON DELETE SET NULL
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS class_schedule_user_day ON class_schedule_blocks(userId, weekday)",
+    "CREATE INDEX IF NOT EXISTS study_materials_user_course ON study_materials(userId, courseId)",
 ]
 
 

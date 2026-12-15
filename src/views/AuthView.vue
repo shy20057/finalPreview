@@ -92,6 +92,29 @@
             <button type="submit" class="auth-submit" :disabled="loading">{{ loading ? '注册中...' : '注 册' }}</button>
           </form>
         </Transition>
+
+        <!-- 后端服务器配置（Android App 默认展开，Web 可按需展开） -->
+        <div v-if="!isDemoMode" class="server-box">
+          <button type="button" class="server-toggle" @click="showServerConfig = !showServerConfig">
+            <span>{{ androidMode ? '后端服务器地址（连接电脑/云服务器）' : '服务器连接设置' }}</span>
+            <span>{{ showServerConfig ? '收起' : '展开' }}</span>
+          </button>
+          <div v-if="showServerConfig" class="server-panel">
+            <div class="server-row">
+              <input
+                v-model="serverUrl"
+                type="url"
+                placeholder="http://192.168.1.100:3000"
+                @change="saveServerUrl"
+              />
+              <button type="button" class="server-test-btn" :disabled="testingServer" @click="onTestServer">
+                {{ testingServer ? '测试中' : '测连接' }}
+              </button>
+            </div>
+            <p v-if="serverMsg" class="server-msg" :class="serverOk ? 'ok' : 'err'">{{ serverMsg }}</p>
+            <p v-else class="server-hint">电脑运行后端后，填电脑局域网 IP + `:3000`（同一 Wi-Fi 下）</p>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -102,10 +125,38 @@ import { ref, reactive, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth.js'
 import { isDemoMode, demoUsername, demoPassword } from '../utils/demoMode.js'
+import { getApiBase, setApiBase, isAndroidShell, testBackendConnection } from '../utils/api.js'
 
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+
+const androidMode = isAndroidShell()
+const showServerConfig = ref(androidMode)
+const serverUrl = ref(getApiBase())
+const testingServer = ref(false)
+const serverMsg = ref('')
+const serverOk = ref(false)
+
+function saveServerUrl() {
+  serverUrl.value = setApiBase(serverUrl.value)
+}
+
+async function onTestServer() {
+  saveServerUrl()
+  testingServer.value = true
+  serverMsg.value = ''
+  try {
+    await testBackendConnection(serverUrl.value)
+    serverOk.value = true
+    serverMsg.value = '后端连接成功！现在可以登录或注册了'
+  } catch (e) {
+    serverOk.value = false
+    serverMsg.value = e.message || '连接失败'
+  } finally {
+    testingServer.value = false
+  }
+}
 
 const mode = ref(isDemoMode ? 'login' : (route.meta?.mode || (route.name === 'register' ? 'register' : 'login')))
 const transitionName = ref('slide-left')
@@ -138,6 +189,7 @@ function switchMode(m) {
 
 async function onLogin() {
   error.value = ''
+  if (showServerConfig.value) saveServerUrl()
   loading.value = true
   try {
     await auth.login(loginForm.username.trim(), loginForm.password)
@@ -150,6 +202,7 @@ async function onLogin() {
 
 async function onRegister() {
   error.value = ''
+  if (showServerConfig.value) saveServerUrl()
   if (regForm.password !== regForm.confirm) { error.value = '两次输入的密码不一致'; return }
   loading.value = true
   try {
@@ -582,6 +635,70 @@ onMounted(() => {
 
 .auth-submit:active:not(:disabled) { transform: scale(0.98); }
 .auth-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.server-box {
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.server-toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  cursor: pointer;
+  padding: 0.2rem 0;
+}
+
+.server-panel {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.server-row {
+  display: flex;
+  gap: 0.45rem;
+}
+
+.server-row input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.5rem 0.7rem;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  outline: none;
+}
+
+.server-test-btn {
+  padding: 0 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(91, 138, 204, 0.45);
+  background: rgba(91, 138, 204, 0.2);
+  color: #dbe8ff;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.server-hint, .server-msg {
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--text-muted);
+  margin: 0;
+}
+
+.server-msg.ok { color: #34d399; }
+.server-msg.err { color: #f43f5e; }
 
 /* 切换过渡动画：login→register 从右滑入，register→login 从左滑入 */
 .slide-left-enter-active,

@@ -24,6 +24,7 @@
             <router-link to="/history" class="nav-link" active-class="active">历史</router-link>
             <router-link to="/wrongbook" class="nav-link" active-class="active">错题</router-link>
             <router-link to="/favorites" class="nav-link" active-class="active">收藏</router-link>
+            <router-link to="/plan" class="nav-link" active-class="active">复习计划</router-link>
             <router-link to="/agent" class="nav-link" active-class="active">AI 助手</router-link>
             <router-link to="/profile" class="nav-link" active-class="active">个人中心</router-link>
             <router-link to="/settings" class="nav-link" active-class="active">设置</router-link>
@@ -74,11 +75,22 @@
     <!-- 浮岛辐射菜单（次级入口常驻） -->
     <FloatingIslandMenu />
 
+    <!-- 实时复习提醒横幅 -->
+    <div v-if="plannerStore.activeAlerts.length" class="reminder-toast-stack" role="status" aria-live="polite">
+      <div v-for="alert in plannerStore.activeAlerts" :key="alert.id" class="reminder-toast">
+        <div class="reminder-toast-body" @click="openReminderAlert(alert)">
+          <strong>🔔 {{ alert.title }}</strong>
+          <p>{{ alert.body }}</p>
+        </div>
+        <button class="reminder-toast-close" @click="plannerStore.dismissAlert(alert.id)" aria-label="忽略提醒">×</button>
+      </div>
+    </div>
+
     <!-- 主内容区 -->
     <main class="app-main">
       <router-view v-slot="{ Component }">
-        <Transition name="page">
-          <component :is="Component" />
+        <Transition name="page" mode="out-in">
+          <component :is="Component" :key="route.fullPath" />
         </Transition>
       </router-view>
     </main>
@@ -88,21 +100,34 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, onErrorCaptured, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from './stores/app.js'
 import { useAuthStore } from './stores/auth.js'
+import { usePlannerStore } from './stores/planner.js'
 import DynamicBadge from './components/DynamicBadge.vue'
 import CommandPalette from './components/CommandPalette.vue'
 import FloatingIslandMenu from './components/FloatingIslandMenu.vue'
 import MobileDrawer from './components/MobileDrawer.vue'
 
 const route = useRoute()
+const router = useRouter()
 const mobileDrawerRef = ref(null)
 
 const appStore = useAppStore()
 const authStore = useAuthStore()
+const plannerStore = usePlannerStore()
 watch(() => authStore.user?.id, id => appStore.initTheme(id), { immediate: true })
+watch(() => authStore.isLoggedIn, loggedIn => {
+  if (loggedIn) plannerStore.startPolling()
+  else plannerStore.reset()
+}, { immediate: true })
+
+function openReminderAlert(alert) {
+  plannerStore.dismissAlert(alert.id)
+  const target = alert?.payload?.route || '/plan'
+  if (route.path !== target) router.push(target)
+}
 
 const isAuthPage = computed(() => route.meta?.public === true)
 
@@ -111,9 +136,21 @@ const themeTitle = computed(() => {
   return '暗蓝风格'
 })
 
+onErrorCaptured((err) => {
+  console.error('[App] 捕获子视图渲染异常:', err)
+  return false
+})
+
 onMounted(async () => {
   await authStore.init()
-  if (authStore.isLoggedIn) await appStore.fetchAiConfigs().catch(() => {})
+  if (authStore.isLoggedIn) {
+    await appStore.fetchAiConfigs().catch(() => {})
+    plannerStore.startPolling()
+  }
+})
+
+onUnmounted(() => {
+  plannerStore.stopPolling()
 })
 </script>
 
@@ -314,6 +351,56 @@ onMounted(async () => {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
+}
+
+.reminder-toast-stack {
+  position: fixed;
+  top: 74px;
+  right: 16px;
+  z-index: 260;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  max-width: min(360px, calc(100vw - 32px));
+}
+
+.reminder-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-lg);
+  background: var(--bg-card);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.25);
+}
+
+.reminder-toast-body {
+  flex: 1;
+  cursor: pointer;
+}
+
+.reminder-toast-body strong {
+  display: block;
+  font-size: 0.88rem;
+  color: var(--accent-primary);
+  margin-bottom: 0.2rem;
+}
+
+.reminder-toast-body p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.reminder-toast-close {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 1.1rem;
+  cursor: pointer;
+  line-height: 1;
 }
 
 .hamburger {

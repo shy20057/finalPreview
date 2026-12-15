@@ -3,6 +3,7 @@ uvicorn>=0.53
 PyJWT>=2.10
 bcrypt>=3.2
 python-multipart>=0.0.20
+pypdf>=5.0
 
 # Agent stack
 langchain>=1.4

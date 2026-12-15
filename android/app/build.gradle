@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.finalprep.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.finalprep.app"
+        minSdk 26
+        targetSdk 34
+        versionCode 7
+        versionName "1.4.1"
+    }
+
+    signingConfigs {
+        release {
+            def ksPath = System.getenv("FINALPREP_KEYSTORE_PATH") ?: ""
+            def ksPassword = System.getenv("FINALPREP_KEYSTORE_PASSWORD") ?: ""
+            def ksAlias = System.getenv("FINALPREP_KEY_ALIAS") ?: ""
+            def ksKeyPassword = System.getenv("FINALPREP_KEY_PASSWORD") ?: ""
+            if (ksPath && ksPassword && ksAlias && ksKeyPassword) {
+                def ksFile = file(ksPath)
+                if (ksFile.exists()) {
+                    storeFile ksFile
+                    storePassword ksPassword
+                    keyAlias ksAlias
+                    keyPassword ksKeyPassword
+                }
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (signingConfigs.release.storeFile != null) {
+                signingConfig signingConfigs.release
+            }
+        }
+        debug {
+            applicationIdSuffix ""
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+}

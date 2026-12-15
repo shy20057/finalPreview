@@ -30,3 +30,22 @@ docs/superpowers/
 
 .env*
 !.env.demo
+
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+.venv/
+
+# Android native shell build, local SDK, and signing artifacts
+*.apk
+*.aab
+*.jks
+*.keystore
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/web/
+
+# PDF.js offline worker/cmaps/fonts (synced automatically from node_modules/pdfjs-dist)
+public/pdfjs/

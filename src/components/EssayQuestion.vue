@@ -48,7 +48,7 @@
     <button
       v-if="!submitted && !batchMode"
       class="btn btn-primary submit-btn"
-      :disabled="!userAnswer.trim()"
+      :disabled="!String(userAnswer || '').trim()"
       @click="submitAnswer"
     >
       提交答案

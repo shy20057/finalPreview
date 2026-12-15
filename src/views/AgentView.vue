@@ -6,7 +6,7 @@
         <span class="agent-logo">AI</span>
         <div>
           <h2 class="agent-title">学习教练 Agent</h2>
-          <p class="text-muted text-xs">LangChain · LangGraph · DeepAgents　|　写操作会先问过你</p>
+          <p class="text-muted text-xs">手机直连大模型 API · 免电脑运行 · 写操作先问过你</p>
         </div>
       </div>
       <button class="btn btn-sm btn-secondary" @click="newThread" :disabled="agent.busy">新对话</button>
@@ -47,8 +47,14 @@
     <div class="agent-body" ref="bodyRef" role="log" aria-label="会话消息" aria-live="polite" :aria-busy="agent.restoring">
       <div v-if="agent.restoring" class="text-muted text-sm" role="status">正在加载会话…</div>
       <div v-if="!visibleMessages.length && !agent.pending.length && !agent.restoring" class="empty-state">
-        <p>问我点复习的事：讲透某道题、翻错题、整理笔记。</p>
+        <p>问我复习问题，或直接导入你的课程表、期末考试表、考纲、复习资料和截图，让我帮你整理并辅助复习。</p>
         <div class="agent-samples">
+          <button
+            type="button"
+            class="btn btn-sm btn-primary"
+            @click="triggerFilePicker"
+            :disabled="!canSend"
+          >📎 导入考试文件 / 截图</button>
           <button
             v-for="sample in samples"
             :key="sample"
@@ -67,11 +73,20 @@
       >
         <div v-if="msg.role === 'assistant'" class="agent-avatar">AI</div>
         <div class="msg-body">
-          <div v-if="msg.role === 'user'" class="msg-bubble msg-user">{{ msg.content }}</div>
+          <div v-if="msg.role === 'user'" class="msg-bubble msg-user">
+            <div v-if="msg.attachments?.length" class="msg-attachments">
+              <span v-for="(att, ai) in msg.attachments" :key="ai" class="msg-att-chip" :title="att.error || att.name">
+                {{ fileIcon(att.name, att.kind) }} {{ att.name }}
+                <template v-if="att.charCount > 0"> · {{ att.charCount }}字</template>
+                <template v-else-if="att.error"> · ⚠️</template>
+              </span>
+            </div>
+            <div>{{ msg.content }}</div>
+          </div>
           <div v-else-if="msg.role === 'tool'" class="msg-tool">🔧 {{ msg.name || 'tool' }} 已执行</div>
-          <div v-else class="msg-bubble msg-assistant" v-html="renderMarkdown(msg.content)"></div>
+          <div v-else class="msg-bubble msg-assistant" v-html="renderMarkdown(msg.content)" @click="handleAssistantClick"></div>
           <div v-if="msg.role === 'user' && msg.status" class="msg-status" :class="{ 'msg-status-error': msg.status === 'failed' }">
-            {{ msg.status === 'failed' ? '请求失败，消息已保留' : '等待 AI 回复…' }}
+            {{ msg.status === 'failed' ? '请求失败，消息已保留' : (msg.attachments?.length ? '正在本地解析 PDF/压缩包并等待 AI 回复…' : '等待 AI 回复…') }}
           </div>
         </div>
       </div>
@@ -89,7 +104,34 @@
           </div>
           <p v-if="item.description" class="approval-desc">{{ item.description }}</p>
 
-          <div class="approval-args">
+          <!-- 专门针对 create_question_bank 的题库预览卡片（避免展示一大坨 JSON） -->
+          <div v-if="item.name === 'create_question_bank'" class="bank-preview">
+            <div class="bank-preview-meta">
+              <strong>📚 {{ item.args?.name || 'AI 生成题库' }}</strong>
+              <span class="badge badge-accent">{{ item.args?.subject || '综合复习' }}</span>
+              <span class="text-xs text-muted">共 {{ (item.args?.questions || []).length }} 题（{{ summarizeBankTypes(item.args?.questions) }}）</span>
+            </div>
+            <div class="bank-preview-list">
+              <div
+                v-for="(q, qi) in (item.args?.questions || []).slice(0, expandedBankIds[item.id] ? 999 : 4)"
+                :key="qi"
+                class="bank-preview-q"
+              >
+                <span class="badge badge-sm">{{ qTypeLabel(q.type) }}</span>
+                <span class="bank-preview-q-text">{{ qi + 1 }}. {{ q.question }}</span>
+              </div>
+              <button
+                v-if="(item.args?.questions || []).length > 4"
+                type="button"
+                class="btn btn-sm btn-secondary bank-expand-btn"
+                @click="expandedBankIds[item.id] = !expandedBankIds[item.id]"
+              >
+                {{ expandedBankIds[item.id] ? '收起题目预览' : `展开查看全部 ${(item.args?.questions || []).length} 道题` }}
+              </button>
+            </div>
+          </div>
+
+          <div v-else class="approval-args">
             <div v-for="(value, key) in item.args" :key="key" class="arg-row">
               <span class="arg-key">{{ key }}</span>
               <span class="arg-value">{{ formatArg(value) }}</span>
@@ -148,41 +190,71 @@
       <div v-if="agent.loading" class="agent-typing" role="status" aria-label="AI 正在回复"><span></span><span></span><span></span></div>
     </div>
 
+    <!-- 已选待发附件预览 -->
+    <div v-if="attachedFiles.length" class="composer-attachments">
+      <div v-for="(file, idx) in attachedFiles" :key="`${file.name}-${idx}`" class="att-chip">
+        <span class="att-chip-name">{{ fileIcon(file.name, isImageFile(file) ? 'image' : 'text') }} {{ file.name }}</span>
+        <span class="att-chip-size">{{ formatFileSize(file.size) }}</span>
+        <button type="button" class="att-chip-remove" @click="removeAttachedFile(idx)" aria-label="移除文件">×</button>
+      </div>
+    </div>
+
     <!-- 输入 -->
     <div class="agent-composer">
+      <input
+        ref="fileInputRef"
+        type="file"
+        multiple
+        accept=".zip,.pdf,.pptx,.docx,.xlsx,.txt,.md,.csv,.tsv,.json,.html,image/*"
+        style="display:none"
+        @change="onFilesSelected"
+      />
+      <button
+        type="button"
+        class="btn btn-secondary agent-attach-btn"
+        :disabled="!canSend"
+        title="导入 ZIP 压缩包 / PDF / PPTX / DOCX / XLSX / 文本 / 截图"
+        @click="triggerFilePicker"
+      >📎 文件</button>
       <textarea
         v-model="input"
         class="input agent-input"
         rows="2"
-        :placeholder="agent.hasPending ? '请先处理上方待确认的操作' : '问点什么…（Enter 发送，Shift+Enter 换行）'"
+        :placeholder="agent.hasPending ? '请先处理上方待确认的操作' : (attachedFiles.length ? '可补充要求（留空直接点发送也会自动整理分析）' : '问复习问题，或点左侧「📎 文件」导入考试资料…')"
         aria-label="输入消息"
         @keydown.enter.exact.prevent="send"
       ></textarea>
-      <button class="btn btn-primary" @click="send" :disabled="!canSend || !input.trim()">发送</button>
+      <button class="btn btn-primary" @click="send" :disabled="!canSend || (!input.trim() && !attachedFiles.length)">发送</button>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { marked } from 'marked'
 import { useAgentStore } from '../stores/agent.js'
 import { useAppStore } from '../stores/app.js'
 import { isDemoMode } from '../utils/demoMode.js'
 
+const router = useRouter()
 const agent = useAgentStore()
 const appStore = useAppStore()
 
 const input = ref('')
 const bodyRef = ref(null)
+const fileInputRef = ref(null)
+const attachedFiles = ref([])
 const canSend = computed(() => !agent.busy && !agent.hasPending && !isDemoMode && appStore.isAiConfigured())
 /** { [pendingId]: { type: 'approve'|'edit'|'reject', text, message, error } } */
 const choices = ref({})
+const expandedBankIds = ref({})
 
 const samples = [
-  '帮我看看最近的错题，讲解其中一道',
-  '把「操作系统」的知识点整理成笔记',
-  '题库里有哪些关于死锁的题？',
+  '根据我导入的课件，直接帮我生成一套 12 题的期末模拟题库',
+  '结合我的错题本，帮我规划接下来两周的期末复习计划',
+  '明天下午有实验课没空复习，帮我平滑重排这周任务',
+  '今晚 20:00 发个手机提醒叫我二刷错题',
 ]
 
 const visibleMessages = computed(() =>
@@ -198,10 +270,45 @@ function renderMarkdown(text) {
   return typeof html === 'string' ? html : ''
 }
 
+function handleAssistantClick(event) {
+  const anchor = event.target?.closest?.('a[href]')
+  if (!anchor) return
+  const href = String(anchor.getAttribute('href') || '').trim()
+  if (href.startsWith('#/')) {
+    event.preventDefault()
+    router.push(href.slice(1))
+  } else if (href.startsWith('/') && !href.startsWith('//')) {
+    event.preventDefault()
+    router.push(href)
+  }
+}
+
 function formatArg(value) {
   if (value == null) return '—'
   if (typeof value === 'object') return JSON.stringify(value)
   return String(value)
+}
+
+function qTypeLabel(type) {
+  return { single: '单选', multi: '多选', fill: '填空', essay: '简答', judge: '判断' }[String(type || '').toLowerCase()] || '题目'
+}
+
+function summarizeBankTypes(questions = []) {
+  const list = Array.isArray(questions) ? questions : []
+  const c = { single: 0, multi: 0, fill: 0, essay: 0 }
+  for (const q of list) {
+    const t = String(q?.type || 'single').toLowerCase()
+    if (t === 'multi') c.multi++
+    else if (t === 'fill') c.fill++
+    else if (t === 'essay') c.essay++
+    else c.single++
+  }
+  return [
+    c.single ? `单选${c.single}` : '',
+    c.multi ? `多选${c.multi}` : '',
+    c.fill ? `填空${c.fill}` : '',
+    c.essay ? `简答${c.essay}` : '',
+  ].filter(Boolean).join(' / ') || '待解析'
 }
 
 function choiceOf(id) {
@@ -219,11 +326,55 @@ function scrollToBottom() {
   })
 }
 
+function triggerFilePicker() {
+  if (!canSend.value) return
+  fileInputRef.value?.click()
+}
+
+function onFilesSelected(event) {
+  const picked = Array.from(event.target?.files || [])
+  if (picked.length) {
+    for (const f of picked) {
+      if (!attachedFiles.value.some(x => x.name === f.name && x.size === f.size)) {
+        attachedFiles.value.push(f)
+      }
+    }
+  }
+  if (event.target) event.target.value = ''
+}
+
+function removeAttachedFile(index) {
+  attachedFiles.value.splice(index, 1)
+}
+
+function isImageFile(file) {
+  return String(file?.type || '').startsWith('image/') || /\.(png|jpe?g|webp|bmp|gif)$/i.test(file?.name || '')
+}
+
+function fileIcon(name = '', kind = '') {
+  const lower = String(name || '').toLowerCase()
+  if (kind === 'image' || /\.(png|jpe?g|webp|bmp|gif)$/.test(lower)) return '🖼️'
+  if (lower.endsWith('.zip')) return '📦'
+  if (lower.endsWith('.pdf')) return '📕'
+  if (lower.endsWith('.pptx')) return '📽️'
+  if (lower.endsWith('.xlsx') || lower.endsWith('.csv')) return '📊'
+  return '📄'
+}
+
+function formatFileSize(bytes) {
+  const n = Number(bytes || 0)
+  if (n < 1024) return `${n}B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`
+}
+
 async function send() {
   const text = input.value.trim()
-  if (!text || !canSend.value) return
+  const files = attachedFiles.value.slice()
+  if ((!text && !files.length) || !canSend.value) return
   input.value = ''
-  const request = agent.send(text)
+  attachedFiles.value = []
+  const request = agent.send(text, files)
   scrollToBottom()
   await request
   scrollToBottom()
@@ -243,6 +394,7 @@ async function switchThread(event) {
   if (!restored) return
   choices.value = {}
   input.value = ''
+  attachedFiles.value = []
   scrollToBottom()
 }
 
@@ -289,6 +441,7 @@ function newThread() {
   if (!agent.startNewThread()) return
   choices.value = {}
   input.value = ''
+  attachedFiles.value = []
 }
 
 watch(() => agent.messages.length, scrollToBottom)
@@ -577,6 +730,48 @@ onMounted(async () => {
   gap: 0.3rem;
 }
 
+.bank-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+}
+
+.bank-preview-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.86rem;
+}
+
+.bank-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.bank-preview-q {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.bank-preview-q-text {
+  word-break: break-word;
+}
+
+.bank-expand-btn {
+  align-self: flex-start;
+  margin-top: 0.25rem;
+}
+
 .arg-row {
   display: flex;
   gap: 0.5rem;
@@ -611,11 +806,90 @@ onMounted(async () => {
   resize: vertical;
 }
 
-/* ─── 输入区 ─── */
+/* ─── 附件与输入区 ─── */
+.msg-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.4rem;
+}
+
+.msg-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  background: rgba(255, 255, 255, 0.18);
+  color: inherit;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
+
+.att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(91, 138, 204, 0.16));
+  border: 1px solid rgba(91, 138, 204, 0.35);
+  font-size: 0.78rem;
+  color: var(--text-primary);
+  max-width: 100%;
+}
+
+.att-chip-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.att-chip-size {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.att-chip-remove {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+
+.att-chip-remove:hover {
+  color: #f43f5e;
+}
+
 .agent-composer {
   display: flex;
-  gap: 0.6rem;
+  gap: 0.5rem;
   align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.agent-attach-btn {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 

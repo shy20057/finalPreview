@@ -139,7 +139,7 @@
         </div>
 
         <!-- Loading skeleton -->
-        <div v-if="quizLoading" class="question-wrapper animate-fadeIn">
+        <div v-if="quizLoading" key="quiz-loading" class="question-wrapper animate-fadeIn">
           <div class="question-card card">
             <div class="skeleton skeleton-title" style="width: 85%; margin-bottom: 1.5rem;"></div>
             <div v-for="i in 4" :key="i" class="skeleton-option">
@@ -155,7 +155,7 @@
         </div>
 
         <!-- Empty state -->
-        <div v-else-if="!quizStore.currentQuestion" class="empty card">
+        <div v-else-if="!quizStore.currentQuestion" key="quiz-empty" class="empty card">
           <div class="empty-state-icon">
             <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
@@ -166,7 +166,7 @@
         </div>
 
         <!-- Question content -->
-        <div v-else class="question-wrapper animate-fadeIn" :key="quizStore.currentIndex">
+        <div v-else :key="`q-${quizStore.bankId}-${quizStore.currentIndex}`" class="question-wrapper animate-fadeIn">
           <div class="question-card card">
             <SingleChoice
               v-if="quizStore.currentQuestion.type === 'single'"
@@ -290,7 +290,7 @@
             </button>
           </header>
           <div class="drawer-body">
-            <QuestionNav />
+            <QuestionNav @jump="showMobileNav = false" />
           </div>
         </div>
       </div>
@@ -666,33 +666,43 @@ watch(() => quizStore.currentQuestion?.id, () => {
   quizStore.loadCurrentNote()
 })
 
-watch(() => bank.value, (b) => {
-  if (b && quizStore.bankId !== b.id) {
-    quizStore.startQuiz(b, { mode: quizStore.mode, shuffled: quizStore.shuffled })
-    quizStore.loadAllNotesForBank(b.id)
+async function initBankSession() {
+  quizLoading.value = true
+  sessionRestored.value = false
+  try {
+    await bankStore.loadBuiltinBanks()
+    await bankStore.loadUserBanks()
+    favoriteStore.load()
+    const b = bank.value
+    if (!b) {
+      // 题库不存在，直接替换路由回首页，避免返回死循环
+      router.replace('/')
+      return
+    }
+    // 尝试加载上次的答题进度
+    const session = await quizStore.loadQuizSession(b.id)
+    if (session) {
+      quizStore.startQuiz(b, { mode: quizStore.mode, shuffled: quizStore.shuffled, session })
+      sessionRestored.value = true
+    } else {
+      quizStore.startQuiz(b, { mode: quizStore.mode, shuffled: quizStore.shuffled })
+    }
+    quizStore.loadAllNotesForBank(quizStore.bankId)
+  } catch (err) {
+    console.error('加载题库失败:', err)
+  } finally {
+    quizLoading.value = false
+  }
+}
+
+watch(() => props.bankId, (newId, oldId) => {
+  if (newId && newId !== oldId) {
+    initBankSession()
   }
 })
 
-onMounted(async () => {
-  await bankStore.loadBuiltinBanks()
-  await bankStore.loadUserBanks()
-  favoriteStore.load()
-  const b = bank.value
-  if (!b) {
-    // 题库不存在，保持骨架屏直接跳转，不渲染空白
-    router.push('/')
-    return
-  }
-  // 尝试加载上次的答题进度
-  const session = await quizStore.loadQuizSession(b.id)
-  if (session) {
-    quizStore.startQuiz(b, { mode: quizStore.mode, shuffled: quizStore.shuffled, session })
-    sessionRestored.value = true
-  } else {
-    quizStore.startQuiz(b, { mode: quizStore.mode, shuffled: quizStore.shuffled })
-  }
-  quizStore.loadAllNotesForBank(quizStore.bankId)
-  quizLoading.value = false
+onMounted(() => {
+  initBankSession()
 })
 </script>
 

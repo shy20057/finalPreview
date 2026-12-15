@@ -12,7 +12,9 @@
     { "path": "pages/settings/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/profile/index", "style": { "navigationStyle": "custom" } },
     { "path": "pages/notes/index", "style": { "navigationStyle": "custom" } },
-    { "path": "pages/quiz-notes/index", "style": { "navigationStyle": "custom" } }
+    { "path": "pages/quiz-notes/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/planner/index", "style": { "navigationStyle": "custom" } },
+    { "path": "pages/agent/index", "style": { "navigationStyle": "custom" } }
   ],
   "globalStyle": {
     "navigationBarTextStyle": "white",

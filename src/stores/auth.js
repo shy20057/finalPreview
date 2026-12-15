@@ -1,6 +1,6 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
-import { getToken, setToken, getMe, login as apiLogin, register as apiRegister } from '../utils/api.js'
+import { getToken, setToken, getMe, login as apiLogin, register as apiRegister, isLocalStandaloneMode } from '../utils/api.js'
 import { clearAccountState } from '../utils/clearAccountState.js'
 
 export const useAuthStore = defineStore('auth', () => {
@@ -27,6 +27,16 @@ export const useAuthStore = defineStore('auth', () => {
 
   async function init() {
     clearLegacySharedStorage()
+    if (isLocalStandaloneMode()) {
+      if (!getToken()) setToken('local-device-token')
+      try {
+        user.value = await getMe()
+      } catch {
+        user.value = { id: 1, username: '本地同学' }
+      }
+      ready.value = true
+      return
+    }
     const token = getToken()
     if (!token) {
       ready.value = true

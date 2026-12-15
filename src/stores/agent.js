@@ -1,6 +1,8 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import { agentChat, agentResume, agentHistory, agentThreads } from '../utils/api.js'
+import { usePlannerStore } from './planner.js'
+import { useBankStore } from './bank.js'
 
 const THREAD_KEY = 'quiz-agent-thread'
 
@@ -55,17 +57,26 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  async function send(text) {
+  async function send(text, files = []) {
     const content = String(text || '').trim()
-    if (!content || busy.value || hasPending.value) return
+    const fileList = Array.isArray(files) ? files.filter(Boolean) : []
+    if ((!content && !fileList.length) || busy.value || hasPending.value) return
     const version = ++revision
     if (!threadId.value) selectThread(newId())
     const localId = `local-${newId()}`
-    messages.value.push({ id: localId, role: 'user', content, status: 'sending' })
+    const displayContent = content
+      || `我导入了 ${fileList.map(f => f.name).join('、')}，请帮我分析这些考试相关信息，整理重点并辅助安排复习计划。`
+    messages.value.push({
+      id: localId,
+      role: 'user',
+      content: displayContent,
+      attachments: fileList.map(f => ({ name: f.name, size: f.size })),
+      status: 'sending',
+    })
     loading.value = true
     error.value = ''
     try {
-      const result = await agentChat(content, threadId.value)
+      const result = await agentChat(content, threadId.value, fileList)
       if (version !== revision) return
       applyResult(result)
       void refreshThreads()
@@ -91,6 +102,13 @@ export const useAgentStore = defineStore('agent', () => {
       if (version !== revision) return
       applyResult(result)
       void refreshThreads()
+      // Refresh study planner and question bank stores in case tools created banks, courses, notes, or reminders
+      try {
+        void usePlannerStore().fetchOverview()
+      } catch {}
+      try {
+        void useBankStore().loadUserBanks()
+      } catch {}
     } catch (e) {
       if (version === revision) error.value = e.message || '操作失败'
     } finally {

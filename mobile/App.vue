@@ -2,10 +2,17 @@
 <script>
 import { useAppStore } from './stores/app.js'
 import { useAuthStore } from './stores/auth.js'
+import {
+  bindNativeNotificationClick,
+  requestNotificationPermission,
+  startPhoneReminderPoller,
+  stopPhoneReminderPoller,
+} from './utils/notifications.js'
 
 export default {
   onLaunch() {
-    // 原版在 App.vue 的 onMounted 里做同样的事
+    bindNativeNotificationClick()
+    requestNotificationPermission()
   },
   async onShow() {
     const authStore = useAuthStore()
@@ -13,7 +20,13 @@ export default {
     if (authStore.isLoggedIn) {
       const appStore = useAppStore()
       await appStore.fetchAiConfigs().catch(() => {})
+      startPhoneReminderPoller()
+    } else {
+      stopPhoneReminderPoller()
     }
+  },
+  onHide() {
+    // Keep polling only while app is active; offline pushes use optional webhook
   },
 }
 </script>
